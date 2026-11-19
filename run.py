@@ -1,5 +1,5 @@
 from engine.game_state import ConnectFourState
-from engine.alphabeta import MinimaxSearch
+from engine.alphabeta import AlphaBetaEngine
 
 
 def print_board(state):
@@ -16,8 +16,8 @@ def print_board(state):
 
 def main():
     state = ConnectFourState()
-    solver = MinimaxSearch(max_depth=4)
-    print("Connect 4 - Minimax Prototype (enter 'q' to exit)")
+    solver = AlphaBetaEngine(max_depth=5, use_pruning=True, use_move_ordering=True)
+    print("Connect 4 - Alpha-Beta Pruning Engine (enter 'q' to exit)")
 
     while not state.is_terminal():
         print_board(state)
@@ -33,7 +33,9 @@ def main():
             state.apply_move(col)
             print(
                 f"AI plays col {col} | Depth: {stats['depth']} | "
-                f"Nodes: {stats['nodes_visited']} | Time: {stats['elapsed_ms']:.2f} ms"
+                f"Evaluated: {stats['nodes_evaluated']} | "
+                f"Pruned branches: {stats['pruned_branches']} | "
+                f"Time: {stats['elapsed_ms']:.2f} ms"
             )
 
     print_board(state)

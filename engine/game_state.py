@@ -78,3 +78,57 @@ class ConnectFourState:
         copy_state.move_history = self.move_history[:]
         copy_state.winning_line = self.winning_line[:]
         return copy_state
+    def evaluate_position(self, ai_piece, human_piece):
+        score = 0
+
+        # Prioritize center column control
+        center_col = self.COLS // 2
+        center_count = sum(
+            1 for r in range(self.ROWS) if self.board[r][center_col] == ai_piece
+        )
+        score += center_count * 3
+
+        # Horizontal windows
+        for r in range(self.ROWS):
+            for c in range(self.COLS - 3):
+                window = [self.board[r][c + i] for i in range(4)]
+                score += self._score_window(window, ai_piece, human_piece)
+
+        # Vertical windows
+        for c in range(self.COLS):
+            for r in range(self.ROWS - 3):
+                window = [self.board[r + i][c] for i in range(4)]
+                score += self._score_window(window, ai_piece, human_piece)
+
+        # Positive diagonal windows
+        for r in range(self.ROWS - 3):
+            for c in range(self.COLS - 3):
+                window = [self.board[r + i][c + i] for i in range(4)]
+                score += self._score_window(window, ai_piece, human_piece)
+
+        # Negative diagonal windows
+        for r in range(3, self.ROWS):
+            for c in range(self.COLS - 3):
+                window = [self.board[r - i][c + i] for i in range(4)]
+                score += self._score_window(window, ai_piece, human_piece)
+
+        return score
+
+    def _score_window(self, window, ai_piece, human_piece):
+        ai_count = window.count(ai_piece)
+        human_count = window.count(human_piece)
+        empty_count = window.count(self.EMPTY)
+
+        if ai_count == 4:
+            return 10000
+        if ai_count == 3 and empty_count == 1:
+            return 6
+        if ai_count == 2 and empty_count == 2:
+            return 2
+
+        if human_count == 3 and empty_count == 1:
+            return -8
+        if human_count == 2 and empty_count == 2:
+            return -2
+
+        return 0
