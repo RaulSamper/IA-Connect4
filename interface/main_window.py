@@ -1,7 +1,11 @@
 import tkinter as tk
 import customtkinter as ctk
+from matplotlib.figure import Figure
+from matplotlib.backends.backend_tkagg import FigureCanvasTkAgg
+
 from engine.game_state import ConnectFourState
 from engine.alphabeta import AlphaBetaEngine
+from engine.benchmarks import run_pruning_sweep, run_depth_duel
 
 
 class ConnectFourAlphaBetaWindow(ctk.CTk):
@@ -25,15 +29,13 @@ class ConnectFourAlphaBetaWindow(ctk.CTk):
         ctk.set_default_color_theme("blue")
 
         self.title("Connect 4 — Minimax & Alpha-Beta Pruning Studio")
-        self.geometry("1220x790")
-        self.minsize(1100, 720)
+        self.geometry("1240x810")
+        self.minsize(1120, 740)
         self.configure(fg_color=self.BG_MAIN)
 
         self.board_state = ConnectFourState()
         self.game_locked = False
         self.hover_col = None
-        self.last_column_scores = {}
-        self.last_chosen_col = None
 
         self._build_layout()
         self._draw_board()
@@ -217,7 +219,6 @@ class ConnectFourAlphaBetaWindow(ctk.CTk):
         self.match_view = ctk.CTkFrame(self.workspace, fg_color="transparent")
         self.match_view.grid(row=0, column=0, sticky="nsew")
 
-        # Status Banner
         self.status_banner = ctk.CTkFrame(
             self.match_view,
             fg_color=self.BG_CARD,
@@ -237,7 +238,6 @@ class ConnectFourAlphaBetaWindow(ctk.CTk):
         )
         self.status_lbl.pack(expand=True)
 
-        # Board Container
         board_card = ctk.CTkFrame(
             self.match_view,
             fg_color=self.BG_CARD,
@@ -263,7 +263,6 @@ class ConnectFourAlphaBetaWindow(ctk.CTk):
         self.canvas.bind("<Leave>", self._on_canvas_leave)
         self.canvas.bind("<Button-1>", self._on_canvas_click)
 
-        # Column Heuristic Evaluation Strip
         eval_card = ctk.CTkFrame(
             self.match_view,
             fg_color=self.BG_CARD,
@@ -315,7 +314,6 @@ class ConnectFourAlphaBetaWindow(ctk.CTk):
             self.col_score_boxes.append(box)
             self.col_score_labels.append(s_lbl)
 
-        # Match Move Log
         log_card = ctk.CTkFrame(
             self.match_view,
             fg_color=self.BG_CARD,
@@ -336,21 +334,330 @@ class ConnectFourAlphaBetaWindow(ctk.CTk):
         self.log_box.pack(fill="both", expand=True, padx=10, pady=8)
         self.log_box.configure(state="disabled")
 
-        # View 2: Benchmark Placeholder (to be populated in Milestone 5)
-        self.benchmark_view = ctk.CTkFrame(
-            self.workspace,
+        # View 2: Depth & Pruning Benchmark Lab
+        self._build_benchmark_view()
+
+    def _build_benchmark_view(self):
+        self.benchmark_view = ctk.CTkFrame(self.workspace, fg_color="transparent")
+
+        # Top Control Card
+        ctrl_card = ctk.CTkFrame(
+            self.benchmark_view,
             fg_color=self.BG_CARD,
-            corner_radius=12,
+            corner_radius=10,
             border_width=1,
             border_color=self.BORDER_COLOR,
         )
-        placeholder_lbl = ctk.CTkLabel(
-            self.benchmark_view,
-            text="Depth & Pruning Benchmark Lab\n(Automated depth sweep and Matplotlib charts will be integrated in the next step)",
-            font=ctk.CTkFont(size=15, weight="bold"),
+        ctrl_card.pack(fill="x", pady=(0, 12))
+
+        top_row = ctk.CTkFrame(ctrl_card, fg_color="transparent")
+        top_row.pack(fill="x", padx=16, pady=(12, 8))
+
+        mode_lbl = ctk.CTkLabel(
+            top_row,
+            text="Experiment Type:",
+            font=ctk.CTkFont(size=12, weight="bold"),
+            text_color=self.TEXT_PRIMARY,
+        )
+        mode_lbl.pack(side="left", padx=(0, 8))
+
+        self.bench_mode_menu = ctk.CTkOptionMenu(
+            top_row,
+            values=["Pruning & Move Ordering Sweep", "Depth vs. Depth Matchup"],
+            width=245,
+            command=self._on_bench_mode_change,
+        )
+        self.bench_mode_menu.set("Pruning & Move Ordering Sweep")
+        self.bench_mode_menu.pack(side="left", padx=(0, 16))
+
+        # Dynamic config container
+        self.bench_params_frame = ctk.CTkFrame(top_row, fg_color="transparent")
+        self.bench_params_frame.pack(side="left", fill="x", expand=True)
+
+        self.run_bench_btn = ctk.CTkButton(
+            top_row,
+            text="Run Experiment",
+            font=ctk.CTkFont(size=13, weight="bold"),
+            height=34,
+            fg_color="#047857",
+            hover_color="#065F46",
+            command=self._execute_benchmark,
+        )
+        self.run_bench_btn.pack(side="right")
+
+        prog_row = ctk.CTkFrame(ctrl_card, fg_color="transparent")
+        prog_row.pack(fill="x", padx=16, pady=(0, 12))
+
+        self.bench_progress = ctk.CTkProgressBar(prog_row, height=10)
+        self.bench_progress.set(0)
+        self.bench_progress.pack(side="left", fill="x", expand=True, padx=(0, 14))
+
+        self.bench_status_lbl = ctk.CTkLabel(
+            prog_row,
+            text="Ready to run experiment",
+            font=ctk.CTkFont(size=12),
             text_color=self.TEXT_MUTED,
         )
-        placeholder_lbl.pack(expand=True)
+        self.bench_status_lbl.pack(side="right")
+
+        self._populate_bench_params("Pruning & Move Ordering Sweep")
+
+        # Matplotlib Chart Card
+        chart_card = ctk.CTkFrame(
+            self.benchmark_view,
+            fg_color=self.BG_CARD,
+            corner_radius=10,
+            border_width=1,
+            border_color=self.BORDER_COLOR,
+        )
+        chart_card.pack(fill="both", expand=True, pady=(0, 12))
+
+        self.bench_fig = Figure(figsize=(8.6, 3.8), dpi=100, facecolor="#FFFFFF")
+        self.bench_canvas = FigureCanvasTkAgg(self.bench_fig, master=chart_card)
+        self.bench_canvas.get_tk_widget().pack(fill="both", expand=True, padx=10, pady=10)
+        self._draw_empty_chart()
+
+        # Numeric Results Table Box
+        table_card = ctk.CTkFrame(
+            self.benchmark_view,
+            fg_color=self.BG_CARD,
+            corner_radius=10,
+            border_width=1,
+            border_color=self.BORDER_COLOR,
+        )
+        table_card.pack(fill="x")
+
+        self.bench_log = ctk.CTkTextbox(
+            table_card,
+            height=135,
+            font=ctk.CTkFont(family="Consolas", size=11),
+            fg_color="#F8FAFC",
+            text_color=self.TEXT_PRIMARY,
+            border_width=0,
+        )
+        self.bench_log.pack(fill="both", expand=True, padx=10, pady=8)
+        self.bench_log.insert(
+            "end",
+            "Select an experiment above and click 'Run Experiment' to generate charts and metrics.\n",
+        )
+        self.bench_log.configure(state="disabled")
+
+    def _populate_bench_params(self, mode):
+        for w in self.bench_params_frame.winfo_children():
+            w.destroy()
+
+        if mode == "Pruning & Move Ordering Sweep":
+            ctk.CTkLabel(
+                self.bench_params_frame,
+                text="Max Depth (1-6):",
+                font=ctk.CTkFont(size=12),
+                text_color=self.TEXT_MUTED,
+            ).pack(side="left", padx=(0, 6))
+
+            self.sweep_depth_menu = ctk.CTkOptionMenu(
+                self.bench_params_frame, values=["4", "5", "6"], width=70
+            )
+            self.sweep_depth_menu.set("5")
+            self.sweep_depth_menu.pack(side="left")
+        else:
+            ctk.CTkLabel(
+                self.bench_params_frame,
+                text="Depth A:",
+                font=ctk.CTkFont(size=12),
+                text_color=self.TEXT_MUTED,
+            ).pack(side="left", padx=(0, 4))
+            self.duel_a_menu = ctk.CTkOptionMenu(
+                self.bench_params_frame, values=["2", "3", "4", "5"], width=62
+            )
+            self.duel_a_menu.set("5")
+            self.duel_a_menu.pack(side="left", padx=(0, 10))
+
+            ctk.CTkLabel(
+                self.bench_params_frame,
+                text="Depth B:",
+                font=ctk.CTkFont(size=12),
+                text_color=self.TEXT_MUTED,
+            ).pack(side="left", padx=(0, 4))
+            self.duel_b_menu = ctk.CTkOptionMenu(
+                self.bench_params_frame, values=["1", "2", "3", "4"], width=62
+            )
+            self.duel_b_menu.set("2")
+            self.duel_b_menu.pack(side="left", padx=(0, 10))
+
+            ctk.CTkLabel(
+                self.bench_params_frame,
+                text="Games:",
+                font=ctk.CTkFont(size=12),
+                text_color=self.TEXT_MUTED,
+            ).pack(side="left", padx=(0, 4))
+            self.duel_games_menu = ctk.CTkOptionMenu(
+                self.bench_params_frame, values=["6", "10", "16"], width=68
+            )
+            self.duel_games_menu.set("10")
+            self.duel_games_menu.pack(side="left")
+
+    def _on_bench_mode_change(self, selected):
+        self._populate_bench_params(selected)
+
+    def _draw_empty_chart(self):
+        self.bench_fig.clear()
+        ax = self.bench_fig.add_subplot(111)
+        ax.set_facecolor("#F8FAFC")
+        ax.text(
+            0.5,
+            0.5,
+            "No benchmark data yet — Run an experiment to visualize results",
+            ha="center",
+            va="center",
+            fontsize=11,
+            color="#64748B",
+        )
+        ax.set_xticks([])
+        ax.set_yticks([])
+        for spine in ax.spines.values():
+            spine.set_color("#CBD5E1")
+        self.bench_canvas.draw()
+
+    def _execute_benchmark(self):
+        mode = self.bench_mode_menu.get()
+        self.run_bench_btn.configure(state="disabled")
+        self.bench_progress.set(0)
+        self.bench_status_lbl.configure(text="Running experiment...", text_color="#B45309")
+        self.update_idletasks()
+
+        def on_prog(frac):
+            self.bench_progress.set(frac)
+            self.update_idletasks()
+
+        if mode == "Pruning & Move Ordering Sweep":
+            max_d = int(self.sweep_depth_menu.get())
+            data = run_pruning_sweep(max_depth=max_d, progress_callback=on_prog)
+            self._render_sweep_results(data)
+        else:
+            da = int(self.duel_a_menu.get())
+            db = int(self.duel_b_menu.get())
+            ng = int(self.duel_games_menu.get())
+            data = run_depth_duel(
+                depth_a=da, depth_b=db, num_games=ng, progress_callback=on_prog
+            )
+            self._render_duel_results(data)
+
+        self.bench_status_lbl.configure(text="Experiment completed", text_color="#047857")
+        self.run_bench_btn.configure(state="normal")
+
+    def _render_sweep_results(self, data):
+        depths = data["depths"]
+        s_mm = data["series"]["minimax"]
+        s_ab = data["series"]["ab_default"]
+        s_ord = data["series"]["ab_ordered"]
+
+        self.bench_fig.clear()
+        ax1, ax2 = self.bench_fig.subplots(1, 2)
+        self.bench_fig.subplots_adjust(wspace=0.28, bottom=0.16, top=0.86, left=0.09, right=0.97)
+
+        # Left subplot: Average Nodes Evaluated
+        mm_d = [d for d, v in zip(depths, s_mm["nodes"]) if v is not None]
+        mm_n = [v for v in s_mm["nodes"] if v is not None]
+        ax1.plot(mm_d, mm_n, marker="o", linewidth=2, color="#E11D48", label=s_mm["label"])
+        ax1.plot(depths, s_ab["nodes"], marker="s", linewidth=2, color="#F59E0B", label=s_ab["label"])
+        ax1.plot(depths, s_ord["nodes"], marker="^", linewidth=2, color="#10B981", label=s_ord["label"])
+        ax1.set_title("Average Nodes Evaluated vs. Depth", fontsize=11, fontweight="bold")
+        ax1.set_xlabel("Search Depth (plies)", fontsize=9.5)
+        ax1.set_ylabel("Nodes Evaluated", fontsize=9.5)
+        ax1.set_xticks(depths)
+        ax1.grid(True, linestyle="--", alpha=0.45)
+        ax1.legend(fontsize=8)
+
+        # Right subplot: Average Search Time (ms)
+        mm_t = [v for v in s_mm["time_ms"] if v is not None]
+        ax2.plot(mm_d, mm_t, marker="o", linewidth=2, color="#E11D48", label=s_mm["label"])
+        ax2.plot(depths, s_ab["time_ms"], marker="s", linewidth=2, color="#F59E0B", label=s_ab["label"])
+        ax2.plot(depths, s_ord["time_ms"], marker="^", linewidth=2, color="#10B981", label=s_ord["label"])
+        ax2.set_title("Average Computation Time vs. Depth", fontsize=11, fontweight="bold")
+        ax2.set_xlabel("Search Depth (plies)", fontsize=9.5)
+        ax2.set_ylabel("Time per Move (ms)", fontsize=9.5)
+        ax2.set_xticks(depths)
+        ax2.grid(True, linestyle="--", alpha=0.45)
+        ax2.legend(fontsize=8)
+
+        self.bench_canvas.draw()
+
+        # Numeric summary table
+        lines = [
+            "Depth | Minimax Nodes (Time)   | AB Default Nodes (Time) | AB + Center Order Nodes (Time) | Pruning Cut %",
+            "-" * 106,
+        ]
+        for idx, d in enumerate(depths):
+            mm_str = (
+                f"{s_mm['nodes'][idx]:8.1f} ({s_mm['time_ms'][idx]:6.2f} ms)"
+                if s_mm["nodes"][idx] is not None
+                else "       Skipped (d>=6)   "
+            )
+            ab_str = f"{s_ab['nodes'][idx]:8.1f} ({s_ab['time_ms'][idx]:6.2f} ms)"
+            ord_str = f"{s_ord['nodes'][idx]:8.1f} ({s_ord['time_ms'][idx]:6.2f} ms)"
+            cut_pct = s_ord["reduction_pct"][idx]
+            lines.append(f"  {d}   | {mm_str} | {ab_str} | {ord_str} |   {cut_pct:5.1f}%")
+
+        self.bench_log.configure(state="normal")
+        self.bench_log.delete("1.0", "end")
+        self.bench_log.insert("end", "\n".join(lines) + "\n")
+        self.bench_log.configure(state="disabled")
+
+    def _render_duel_results(self, data):
+        self.bench_fig.clear()
+        ax1, ax2 = self.bench_fig.subplots(1, 2)
+        self.bench_fig.subplots_adjust(wspace=0.30, bottom=0.16, top=0.85, left=0.09, right=0.97)
+
+        labels = [f"Agent A\n(Depth {data['depth_a']})", "Draws", f"Agent B\n(Depth {data['depth_b']})"]
+        rates = [data["win_rate_a"], data["draw_rate"], data["win_rate_b"]]
+        colors = ["#10B981", "#94A3B8", "#E11D48"]
+
+        bars1 = ax1.bar(labels, rates, color=colors, width=0.52)
+        ax1.set_ylim(0, 112)
+        ax1.set_title("Matchup Outcome Distribution (%)", fontsize=11, fontweight="bold")
+        ax1.set_ylabel("Games (%)", fontsize=9.5)
+        ax1.grid(axis="y", linestyle="--", alpha=0.45)
+        for bar, val in zip(bars1, rates):
+            ax1.text(
+                bar.get_x() + bar.get_width() / 2,
+                val + 2.5,
+                f"{val:.1f}%",
+                ha="center",
+                fontsize=9,
+                fontweight="bold",
+            )
+
+        ag_labels = [f"Agent A (d={data['depth_a']})", f"Agent B (d={data['depth_b']})"]
+        avg_nodes = [data["avg_nodes_a"], data["avg_nodes_b"]]
+        bars2 = ax2.bar(ag_labels, avg_nodes, color=["#0F172A", "#F59E0B"], width=0.45)
+        ax2.set_title("Average Nodes Evaluated per Move", fontsize=11, fontweight="bold")
+        ax2.set_ylabel("Nodes / Turn", fontsize=9.5)
+        ax2.grid(axis="y", linestyle="--", alpha=0.45)
+        for bar, val in zip(bars2, avg_nodes):
+            ax2.text(
+                bar.get_x() + bar.get_width() / 2,
+                val + max(avg_nodes) * 0.03,
+                f"{val:.1f}",
+                ha="center",
+                fontsize=9,
+                fontweight="bold",
+            )
+
+        self.bench_canvas.draw()
+
+        summary = (
+            f"Head-to-Head Matchup: Agent A (Depth={data['depth_a']}) vs Agent B (Depth={data['depth_b']}) | "
+            f"Games={data['num_games']} | Avg Game Length={data['avg_length']:.1f} moves\n"
+            f"  - Agent A Wins: {data['wins_a']}/{data['num_games']} ({data['win_rate_a']:.1f}%) | "
+            f"Avg Nodes/Turn: {data['avg_nodes_a']:.1f} | Avg Time/Turn: {data['avg_time_a']:.2f} ms\n"
+            f"  - Agent B Wins: {data['wins_b']}/{data['num_games']} ({data['win_rate_b']:.1f}%) | "
+            f"Avg Nodes/Turn: {data['avg_nodes_b']:.1f} | Avg Time/Turn: {data['avg_time_b']:.2f} ms\n"
+            f"  - Draws       : {data['draws']}/{data['num_games']} ({data['draw_rate']:.1f}%)\n"
+        )
+        self.bench_log.configure(state="normal")
+        self.bench_log.delete("1.0", "end")
+        self.bench_log.insert("end", summary)
+        self.bench_log.configure(state="disabled")
 
     # ==================== UI CALLBACKS ====================
     def _on_view_change(self, selected):
@@ -379,11 +686,9 @@ class ConnectFourAlphaBetaWindow(ctk.CTk):
     def reset_match(self):
         self.board_state = ConnectFourState()
         self.game_locked = False
-        self.last_column_scores = {}
-        self.last_chosen_col = None
         self._clear_log()
 
-        for key, lbl in self.telemetry_labels.items():
+        for _key, lbl in self.telemetry_labels.items():
             lbl.configure(text="—")
         for c in range(ConnectFourState.COLS):
             self.col_score_boxes[c].configure(
@@ -575,7 +880,6 @@ class ConnectFourAlphaBetaWindow(ctk.CTk):
                 cx - 10, 3, cx + 10, 21, fill=self.HUMAN_COLOR, outline=""
             )
 
-        # Rounded-style board rectangle
         self.canvas.create_rectangle(
             0, top_offset, w, top_offset + h, fill=self.BOARD_FRAME, outline=""
         )
