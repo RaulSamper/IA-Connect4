@@ -1,3 +1,6 @@
+import os
+import threading
+from datetime import datetime
 import tkinter as tk
 import customtkinter as ctk
 from matplotlib.figure import Figure
@@ -35,6 +38,8 @@ class ConnectFourAlphaBetaWindow(ctk.CTk):
 
         self.board_state = ConnectFourState()
         self.game_locked = False
+        self.bench_running = False
+        self.has_chart_data = False
         self.hover_col = None
 
         self._build_layout()
@@ -73,7 +78,6 @@ class ConnectFourAlphaBetaWindow(ctk.CTk):
         )
         sub_lbl.pack(anchor="w", padx=20, pady=(0, 14))
 
-        # View Switcher (Interactive vs Benchmark)
         self.view_selector = ctk.CTkSegmentedButton(
             self.sidebar,
             values=["Interactive Match", "Depth Benchmark"],
@@ -340,7 +344,6 @@ class ConnectFourAlphaBetaWindow(ctk.CTk):
     def _build_benchmark_view(self):
         self.benchmark_view = ctk.CTkFrame(self.workspace, fg_color="transparent")
 
-        # Top Control Card
         ctrl_card = ctk.CTkFrame(
             self.benchmark_view,
             fg_color=self.BG_CARD,
@@ -368,11 +371,23 @@ class ConnectFourAlphaBetaWindow(ctk.CTk):
             command=self._on_bench_mode_change,
         )
         self.bench_mode_menu.set("Pruning & Move Ordering Sweep")
-        self.bench_mode_menu.pack(side="left", padx=(0, 16))
+        self.bench_mode_menu.pack(side="left", padx=(0, 14))
 
-        # Dynamic config container
         self.bench_params_frame = ctk.CTkFrame(top_row, fg_color="transparent")
         self.bench_params_frame.pack(side="left", fill="x", expand=True)
+
+        self.export_btn = ctk.CTkButton(
+            top_row,
+            text="Export PNG",
+            font=ctk.CTkFont(size=12, weight="bold"),
+            height=34,
+            width=105,
+            fg_color="#334155",
+            hover_color="#1E293B",
+            state="disabled",
+            command=self._export_chart_png,
+        )
+        self.export_btn.pack(side="right", padx=(8, 0))
 
         self.run_bench_btn = ctk.CTkButton(
             top_row,
@@ -402,7 +417,6 @@ class ConnectFourAlphaBetaWindow(ctk.CTk):
 
         self._populate_bench_params("Pruning & Move Ordering Sweep")
 
-        # Matplotlib Chart Card
         chart_card = ctk.CTkFrame(
             self.benchmark_view,
             fg_color=self.BG_CARD,
@@ -417,7 +431,6 @@ class ConnectFourAlphaBetaWindow(ctk.CTk):
         self.bench_canvas.get_tk_widget().pack(fill="both", expand=True, padx=10, pady=10)
         self._draw_empty_chart()
 
-        # Numeric Results Table Box
         table_card = ctk.CTkFrame(
             self.benchmark_view,
             fg_color=self.BG_CARD,
@@ -519,31 +532,73 @@ class ConnectFourAlphaBetaWindow(ctk.CTk):
         self.bench_canvas.draw()
 
     def _execute_benchmark(self):
+        if self.bench_running:
+            return
+
         mode = self.bench_mode_menu.get()
+        self.bench_running = True
         self.run_bench_btn.configure(state="disabled")
+        self.export_btn.configure(state="disabled")
         self.bench_progress.set(0)
         self.bench_status_lbl.configure(text="Running experiment...", text_color="#B45309")
-        self.update_idletasks()
-
-        def on_prog(frac):
-            self.bench_progress.set(frac)
-            self.update_idletasks()
 
         if mode == "Pruning & Move Ordering Sweep":
             max_d = int(self.sweep_depth_menu.get())
-            data = run_pruning_sweep(max_depth=max_d, progress_callback=on_prog)
-            self._render_sweep_results(data)
+
+            def worker():
+                data = run_pruning_sweep(
+                    max_depth=max_d,
+                    progress_callback=lambda f: self.after(0, self.bench_progress.set, f),
+                )
+                self.after(0, self._finish_sweep_ui, data)
+
         else:
             da = int(self.duel_a_menu.get())
             db = int(self.duel_b_menu.get())
             ng = int(self.duel_games_menu.get())
-            data = run_depth_duel(
-                depth_a=da, depth_b=db, num_games=ng, progress_callback=on_prog
-            )
-            self._render_duel_results(data)
 
+            def worker():
+                data = run_depth_duel(
+                    depth_a=da,
+                    depth_b=db,
+                    num_games=ng,
+                    progress_callback=lambda f: self.after(0, self.bench_progress.set, f),
+                )
+                self.after(0, self._finish_duel_ui, data)
+
+        threading.Thread(target=worker, daemon=True).start()
+
+    def _finish_sweep_ui(self, data):
+        self._render_sweep_results(data)
+        self.bench_running = False
+        self.has_chart_data = True
         self.bench_status_lbl.configure(text="Experiment completed", text_color="#047857")
         self.run_bench_btn.configure(state="normal")
+        self.export_btn.configure(state="normal")
+
+    def _finish_duel_ui(self, data):
+        self._render_duel_results(data)
+        self.bench_running = False
+        self.has_chart_data = True
+        self.bench_status_lbl.configure(text="Experiment completed", text_color="#047857")
+        self.run_bench_btn.configure(state="normal")
+        self.export_btn.configure(state="normal")
+
+    def _export_chart_png(self):
+        if not self.has_chart_data:
+            return
+        os.makedirs("exports", exist_ok=True)
+        stamp = datetime.now().strftime("%Y%m%d_%H%M%S")
+        mode_slug = (
+            "pruning_sweep"
+            if self.bench_mode_menu.get() == "Pruning & Move Ordering Sweep"
+            else "depth_matchup"
+        )
+        out_path = os.path.join("exports", f"{mode_slug}_{stamp}.png")
+        self.bench_fig.savefig(out_path, dpi=180, bbox_inches="tight")
+        self.bench_status_lbl.configure(
+            text=f"Saved chart to {out_path}", text_color="#047857"
+        )
 
     def _render_sweep_results(self, data):
         depths = data["depths"]
@@ -555,7 +610,6 @@ class ConnectFourAlphaBetaWindow(ctk.CTk):
         ax1, ax2 = self.bench_fig.subplots(1, 2)
         self.bench_fig.subplots_adjust(wspace=0.28, bottom=0.16, top=0.86, left=0.09, right=0.97)
 
-        # Left subplot: Average Nodes Evaluated
         mm_d = [d for d, v in zip(depths, s_mm["nodes"]) if v is not None]
         mm_n = [v for v in s_mm["nodes"] if v is not None]
         ax1.plot(mm_d, mm_n, marker="o", linewidth=2, color="#E11D48", label=s_mm["label"])
@@ -568,7 +622,6 @@ class ConnectFourAlphaBetaWindow(ctk.CTk):
         ax1.grid(True, linestyle="--", alpha=0.45)
         ax1.legend(fontsize=8)
 
-        # Right subplot: Average Search Time (ms)
         mm_t = [v for v in s_mm["time_ms"] if v is not None]
         ax2.plot(mm_d, mm_t, marker="o", linewidth=2, color="#E11D48", label=s_mm["label"])
         ax2.plot(depths, s_ab["time_ms"], marker="s", linewidth=2, color="#F59E0B", label=s_ab["label"])
@@ -582,7 +635,6 @@ class ConnectFourAlphaBetaWindow(ctk.CTk):
 
         self.bench_canvas.draw()
 
-        # Numeric summary table
         lines = [
             "Depth | Minimax Nodes (Time)   | AB Default Nodes (Time) | AB + Center Order Nodes (Time) | Pruning Cut %",
             "-" * 106,
@@ -684,6 +736,8 @@ class ConnectFourAlphaBetaWindow(ctk.CTk):
         self.log_box.configure(state="disabled")
 
     def reset_match(self):
+        if self.game_locked:
+            return
         self.board_state = ConnectFourState()
         self.game_locked = False
         self._clear_log()
@@ -699,7 +753,11 @@ class ConnectFourAlphaBetaWindow(ctk.CTk):
         if self.starter_menu.get() == "AI Starts (Amber)":
             self.board_state.turn = ConnectFourState.AI
             self._draw_board()
-            self.after(120, self._trigger_ai_turn)
+            self.game_locked = True
+            self.status_lbl.configure(
+                text="AI is evaluating opening move...", text_color="#B45309"
+            )
+            self._start_ai_worker()
         else:
             self.board_state.turn = ConnectFourState.HUMAN
             self.status_lbl.configure(
@@ -748,20 +806,26 @@ class ConnectFourAlphaBetaWindow(ctk.CTk):
         self.status_lbl.configure(
             text="AI is evaluating game tree...", text_color="#B45309"
         )
-        self.update_idletasks()
-        self.after(60, self._trigger_ai_turn)
+        self._start_ai_worker()
 
-    def _trigger_ai_turn(self):
+    def _start_ai_worker(self):
         depth = int(round(self.depth_var.get()))
         use_pruning = self.pruning_var.get()
         use_ordering = self.ordering_var.get()
+        board_copy = self.board_state.clone()
 
-        solver = AlphaBetaEngine(
-            max_depth=depth,
-            use_pruning=use_pruning,
-            use_move_ordering=use_ordering,
-        )
-        col, metrics = solver.find_best_move(self.board_state, ai_piece=ConnectFourState.AI)
+        def worker():
+            solver = AlphaBetaEngine(
+                max_depth=depth,
+                use_pruning=use_pruning,
+                use_move_ordering=use_ordering,
+            )
+            col, metrics = solver.find_best_move(board_copy, ai_piece=ConnectFourState.AI)
+            self.after(0, self._apply_ai_result, col, metrics)
+
+        threading.Thread(target=worker, daemon=True).start()
+
+    def _apply_ai_result(self, col, metrics):
         if col is None:
             self.game_locked = False
             return
@@ -867,7 +931,6 @@ class ConnectFourAlphaBetaWindow(ctk.CTk):
         w = ConnectFourState.COLS * self.CELL_SIZE + 2 * self.BOARD_PAD
         h = ConnectFourState.ROWS * self.CELL_SIZE + 2 * self.BOARD_PAD
 
-        # Hover preview piece above board
         if (
             not self.game_locked
             and self.hover_col is not None
