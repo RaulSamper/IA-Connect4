@@ -17,8 +17,12 @@ class ConnectFourAlphaBetaWindow(ctk.CTk):
     BORDER_COLOR = "#D8DEE9"
     BOARD_FRAME = "#1E293B"
     SLOT_EMPTY = "#F8FAFC"
-    HUMAN_COLOR = "#E11D48"   # Coral Red
-    AI_COLOR = "#F59E0B"      # Amber Gold
+    HUMAN_COLOR = "#16A34A"
+    HUMAN_BORDER = "#15803D"
+    HUMAN_PREVIEW = "#86EFAC"
+    AI_COLOR = "#7C3AED"
+    AI_BORDER = "#5B21B6"
+    AI_PREVIEW = "#C4B5FD"
     WIN_RING = "#10B981"      # Emerald Green
     TEXT_PRIMARY = "#0F172A"
     TEXT_MUTED = "#475569"
@@ -146,10 +150,10 @@ class ConnectFourAlphaBetaWindow(ctk.CTk):
 
         self.starter_menu = ctk.CTkOptionMenu(
             params_card,
-            values=["Human Starts (Red)", "AI Starts (Amber)"],
+            values=["Human Starts (Green)", "AI Starts (Purple)"],
             height=32,
         )
-        self.starter_menu.set("Human Starts (Red)")
+        self.starter_menu.set("Human Starts (Green)")
         self.starter_menu.pack(fill="x", padx=14, pady=(0, 12))
 
         self.new_game_btn = ctk.CTkButton(
@@ -236,7 +240,7 @@ class ConnectFourAlphaBetaWindow(ctk.CTk):
 
         self.status_lbl = ctk.CTkLabel(
             self.status_banner,
-            text="Your Turn (Coral Red) — Click any column from 0 to 6",
+            text="Your Turn (Green) — Click any column from 0 to 6",
             font=ctk.CTkFont(size=15, weight="bold"),
             text_color=self.TEXT_PRIMARY,
         )
@@ -468,7 +472,7 @@ class ConnectFourAlphaBetaWindow(ctk.CTk):
             ).pack(side="left", padx=(0, 6))
 
             self.sweep_depth_menu = ctk.CTkOptionMenu(
-                self.bench_params_frame, values=["4", "5", "6"], width=70
+                self.bench_params_frame, values=["1", "2", "3", "4", "5", "6"], width=70
             )
             self.sweep_depth_menu.set("5")
             self.sweep_depth_menu.pack(side="left")
@@ -750,19 +754,19 @@ class ConnectFourAlphaBetaWindow(ctk.CTk):
             )
             self.col_score_labels[c].configure(text="—", text_color=self.TEXT_PRIMARY)
 
-        if self.starter_menu.get() == "AI Starts (Amber)":
+        if self.starter_menu.get() == "AI Starts (Purple)":
             self.board_state.turn = ConnectFourState.AI
             self._draw_board()
             self.game_locked = True
             self.status_lbl.configure(
-                text="AI is evaluating opening move...", text_color="#B45309"
+                text="AI is evaluating opening move...", text_color=self.AI_COLOR
             )
             self._start_ai_worker()
         else:
             self.board_state.turn = ConnectFourState.HUMAN
             self.status_lbl.configure(
-                text="Your Turn (Coral Red) — Click any column from 0 to 6",
-                text_color=self.TEXT_PRIMARY,
+                text="Your Turn (Green) — Click any column from 0 to 6",
+                text_color=self.HUMAN_COLOR,
             )
             self._draw_board()
 
@@ -804,7 +808,7 @@ class ConnectFourAlphaBetaWindow(ctk.CTk):
 
         self.game_locked = True
         self.status_lbl.configure(
-            text="AI is evaluating game tree...", text_color="#B45309"
+            text="AI is evaluating game tree...", text_color=self.AI_COLOR
         )
         self._start_ai_worker()
 
@@ -845,8 +849,8 @@ class ConnectFourAlphaBetaWindow(ctk.CTk):
         self.game_locked = False
         if not self._check_game_end():
             self.status_lbl.configure(
-                text="Your Turn (Coral Red) — Click any column from 0 to 6",
-                text_color=self.TEXT_PRIMARY,
+                text="Your Turn (Green) — Click any column from 0 to 6",
+                text_color=self.HUMAN_COLOR,
             )
 
     def _update_telemetry(self, chosen_col, metrics):
@@ -902,7 +906,7 @@ class ConnectFourAlphaBetaWindow(ctk.CTk):
         if winner == ConnectFourState.HUMAN:
             self.status_lbl.configure(
                 text=f"Victory! Human wins in {len(self.board_state.move_history)} moves.",
-                text_color="#047857",
+                text_color=self.HUMAN_COLOR,
             )
             self._append_log("=== RESULT: Human wins! ===")
             self._draw_board()
@@ -910,7 +914,7 @@ class ConnectFourAlphaBetaWindow(ctk.CTk):
         if winner == ConnectFourState.AI:
             self.status_lbl.configure(
                 text=f"Match Over — Alpha-Beta AI wins in {len(self.board_state.move_history)} moves.",
-                text_color="#B45309",
+                text_color=self.AI_COLOR,
             )
             self._append_log("=== RESULT: Alpha-Beta AI wins! ===")
             self._draw_board()
@@ -940,7 +944,12 @@ class ConnectFourAlphaBetaWindow(ctk.CTk):
         ):
             cx = self.BOARD_PAD + self.hover_col * self.CELL_SIZE + self.CELL_SIZE / 2
             self.canvas.create_oval(
-                cx - 10, 3, cx + 10, 21, fill=self.HUMAN_COLOR, outline=""
+                cx - 10,
+                3,
+                cx + 10,
+                21,
+                fill=self.HUMAN_PREVIEW,
+                outline=self.HUMAN_BORDER,
             )
 
         self.canvas.create_rectangle(
@@ -963,12 +972,14 @@ class ConnectFourAlphaBetaWindow(ctk.CTk):
                 cell_val = self.board_state.board[r][c]
                 if cell_val == ConnectFourState.HUMAN:
                     fill = self.HUMAN_COLOR
+                    outline = self.HUMAN_BORDER
                 elif cell_val == ConnectFourState.AI:
                     fill = self.AI_COLOR
+                    outline = self.AI_BORDER
                 else:
                     fill = self.SLOT_EMPTY
+                    outline = ""
 
-                outline = ""
                 outline_w = 0
                 if (r, c) in win_set:
                     outline = self.WIN_RING
