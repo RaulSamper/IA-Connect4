@@ -17,13 +17,13 @@ class ConnectFourAlphaBetaWindow(ctk.CTk):
     BORDER_COLOR = "#D8DEE9"
     BOARD_FRAME = "#1E293B"
     SLOT_EMPTY = "#F8FAFC"
-    HUMAN_COLOR = "#16A34A"
-    HUMAN_BORDER = "#15803D"
-    HUMAN_PREVIEW = "#86EFAC"
+    HUMAN_COLOR = "#84CC16"
+    HUMAN_BORDER = "#4D7C0F"
+    HUMAN_PREVIEW = "#BEF264"
     AI_COLOR = "#7C3AED"
     AI_BORDER = "#5B21B6"
     AI_PREVIEW = "#C4B5FD"
-    WIN_RING = "#10B981"      # Emerald Green
+    WIN_RING = "#FACC15"
     TEXT_PRIMARY = "#0F172A"
     TEXT_MUTED = "#475569"
 
@@ -76,7 +76,7 @@ class ConnectFourAlphaBetaWindow(ctk.CTk):
 
         sub_lbl = ctk.CTkLabel(
             self.sidebar,
-            text="Adversarial Search Experimentation Tool",
+            text="Experimentation Tool",
             font=ctk.CTkFont(size=12),
             text_color=self.TEXT_MUTED,
         )
@@ -766,7 +766,7 @@ class ConnectFourAlphaBetaWindow(ctk.CTk):
             self.board_state.turn = ConnectFourState.HUMAN
             self.status_lbl.configure(
                 text="Your Turn (Green) — Click any column from 0 to 6",
-                text_color=self.HUMAN_COLOR,
+                text_color=self.HUMAN_BORDER,
             )
             self._draw_board()
 
@@ -850,7 +850,7 @@ class ConnectFourAlphaBetaWindow(ctk.CTk):
         if not self._check_game_end():
             self.status_lbl.configure(
                 text="Your Turn (Green) — Click any column from 0 to 6",
-                text_color=self.HUMAN_COLOR,
+                text_color=self.HUMAN_BORDER,
             )
 
     def _update_telemetry(self, chosen_col, metrics):
@@ -906,7 +906,7 @@ class ConnectFourAlphaBetaWindow(ctk.CTk):
         if winner == ConnectFourState.HUMAN:
             self.status_lbl.configure(
                 text=f"Victory! Human wins in {len(self.board_state.move_history)} moves.",
-                text_color=self.HUMAN_COLOR,
+                text_color=self.HUMAN_BORDER,
             )
             self._append_log("=== RESULT: Human wins! ===")
             self._draw_board()
